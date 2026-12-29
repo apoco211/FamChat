@@ -84,7 +84,7 @@
 </style>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>FamChat v1.5.40</title>
+<title>FamChat v1.5.43</title>
 <script>
 (function(){ try{ function applyTablet(){ if(window.innerWidth>=768){ document.body.classList.add('ipad-mode'); document.body.classList.remove('iphone-mode'); } } window.addEventListener('resize', applyTablet); document.addEventListener('DOMContentLoaded', applyTablet); applyTablet(); }catch(e){} })();
 </script>
@@ -795,7 +795,11 @@ body.ipad-mode .schedule-item{font-size:13px;padding:10px 6px;border-width:2.5px
 
 <!-- FamChat v1.5.42 PTT 음성메시지 스타일 (꾹 눌러 말하기 + 패널 밖 재생기 도크) -->
 <style id="famchat-ptt-voice-v1">
-#walkiePanel{ background:#FFF8E7; border:2px solid #FF9800; border-radius:16px; padding:12px; margin:6px 0 8px; max-height:50vh; overflow-y:auto; overscroll-behavior:contain; flex-shrink:0; }
+#walkiePanel{ background:#FFF8E7; border:2px solid #FF9800; border-radius:16px; padding:12px 12px 14px; margin:6px 0 8px; max-height:50vh; overflow:hidden; overscroll-behavior:contain; flex-shrink:0; }
+/* v1.5.43: 패널 전체가 아니라 '최근 음성메시지 목록'만 안에서 스크롤하게 해서 하단 안내 문구(ptt-foot)가 반쯤 잘리지 않게 함 */
+#walkiePanel.show{ display:flex; flex-direction:column; }
+#walkiePanel > *{ flex-shrink:0; }
+#walkiePanel > .voice-list{ flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:2px 2px 4px; }
 #walkiePanel .ptt-head{ display:flex; justify-content:space-between; align-items:center; }
 #walkiePanel .ptt-head h3{ margin:0; font-size:14px; font-weight:900; }
 #walkiePanel .ptt-dot{ font-size:11px; font-weight:800; color:#777; }
@@ -826,7 +830,7 @@ body.ipad-mode .schedule-item{font-size:13px;padding:10px 6px;border-width:2.5px
 #walkiePanel .voice-new-badge{ font-size:9px; font-weight:900; background:#FF5722; color:#fff; padding:1px 5px; border-radius:6px; }
 #walkiePanel .voice-item-time{ font-size:9px; color:#888; margin-left:auto; }
 #walkiePanel .voice-item-sub{ font-size:10px; color:#666; margin-top:2px; }
-#walkiePanel .ptt-foot{ font-size:9px; color:#777; text-align:center; margin:8px 0 0; line-height:1.4; }
+#walkiePanel .ptt-foot{ font-size:9px; color:#777; text-align:center; margin:8px 0 0; padding:2px 0 0; line-height:1.4; flex-shrink:0; }
 
 /* 재생기 도크: #walkiePanel 밖(본문 직속)에 있어 패널을 접어도 재생이 끊기지 않음 */
 .voice-dock{ position:fixed; left:50%; bottom:14px; z-index:98; width:min(360px, calc(100vw - 20px)); transform:translate(-50%, 140%); opacity:0; pointer-events:none; transition:transform 0.22s ease, opacity 0.22s ease; background:#111; color:#fff; border:2px solid #fff; border-radius:18px; padding:8px 10px; display:flex; align-items:center; gap:8px; box-shadow:0 8px 24px rgba(0,0,0,0.35); }
@@ -845,7 +849,7 @@ body.ipad-mode .schedule-item{font-size:13px;padding:10px 6px;border-width:2.5px
 </head>
 <body class="iphone-mode">
 <div class="header">
-<h1>전씨네 Family Chat</h1><span class="badge">v1.5.42 PTT</span>
+<h1>전씨네 Family Chat</h1><span class="badge">v1.5.43 PTT</span>
 </div>
 <div class="device">
 <div class="inner" id="inner">
@@ -950,8 +954,8 @@ if(lockedUser && _validIdsInit.includes(lockedUser)){ cur = lockedUser; }
 
 
 const modes = [{id:'아빠',icon:'👨'},{id:'엄마',icon:'👩'},{id:'해준',icon:'👦'},{id:'해온',icon:'👧'}];
-const FAMCHAT_BUILD = '2026.12.29.1600';
-const FAMCHAT_VERSION = 'v1.5.42';
+const FAMCHAT_BUILD = '2026.12.29.1650';
+const FAMCHAT_VERSION = 'v1.5.43';
 let familyId = localStorage.getItem('familyId') || 'jeon-family';
 let data = {messages:[], todos:[], routines:[], reads:{}, notices:[], settings:{}};
 let replyTarget = null;
@@ -2144,7 +2148,8 @@ function unlockDevice(){
 
 // ===== v1.5.42 꾹 눌러 녹음형 워키토키 (PTT 음성메시지 · MediaRecorder) =====
 // 기존 실시간 WebRTC(OpenRelay TURN 만료 / iOS AudioContext 무음 / 접히는 #walkieAudios)를 대체.
-// 저장 구조: family/<familyId>/walkie/voiceData/<id> = 오디오 dataURL, voiceMeta/<id> = 작은 메타
+// 저장 구조: family/<familyId>/walkie/signals/voiceData/<id> = 오디오 dataURL, walkie/signals/voiceMeta/<id> = 작은 메타
+//   -> RTDB 규칙이 허용하는 walkie/signals 아래에 저장(v1.5.42의 walkie/voiceMeta·voiceData는 규칙에 없어 PERMISSION_DENIED)
 //   -> 목록은 voiceMeta만 구독(limitToLast 20)하고 재생할 때만 voiceData를 읽어 용량 폭발을 막음.
 const VOICE_MAX_MS = 30000;         // 최대 녹음 30초 (도달 시 자동 전송)
 const VOICE_MIN_MS = 400;           // 이보다 짧으면 취소
@@ -2773,9 +2778,10 @@ try {
   readsRef = db.ref('family/' + familyId + '/reads');
   noticesRef = db.ref('family/' + familyId + '/notices');
   settingsRef = db.ref('family/' + familyId + '/settings');
-  // v1.5.42 꾹 눌러 녹음형 워키토키 - 기존 walkie/ 하위 경로 유지
-  voiceMetaRef = db.ref('family/' + familyId + '/walkie/voiceMeta');
-  voiceDataRef = db.ref('family/' + familyId + '/walkie/voiceData');
+  // v1.5.43: RTDB 보안 규칙은 walkie 아래에서 presence·signals만 허용(voiceMeta·voiceData 직접 경로는 PERMISSION_DENIED).
+  // 그래서 허용된 walkie/signals 아래에 음성메시지 메타·데이터를 저장한다(규칙 변경 없이 바로 동작).
+  voiceMetaRef = db.ref('family/' + familyId + '/walkie/signals/voiceMeta');
+  voiceDataRef = db.ref('family/' + familyId + '/walkie/signals/voiceData');
   initVoiceMessages();
   setTimeout(migrateOldData, 1500);
 } catch(e){ console.error(e); }
