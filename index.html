@@ -84,7 +84,7 @@
 </style>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>FamChat v1.5.43</title>
+<title>FamChat v1.5.44</title>
 <script>
 (function(){ try{ function applyTablet(){ if(window.innerWidth>=768){ document.body.classList.add('ipad-mode'); document.body.classList.remove('iphone-mode'); } } window.addEventListener('resize', applyTablet); document.addEventListener('DOMContentLoaded', applyTablet); applyTablet(); }catch(e){} })();
 </script>
@@ -849,7 +849,7 @@ body.ipad-mode .schedule-item{font-size:13px;padding:10px 6px;border-width:2.5px
 </head>
 <body class="iphone-mode">
 <div class="header">
-<h1>전씨네 Family Chat</h1><span class="badge">v1.5.43 PTT</span>
+<h1>전씨네 Family Chat</h1><span class="badge">v1.5.44 PTT</span>
 </div>
 <div class="device">
 <div class="inner" id="inner">
@@ -954,8 +954,8 @@ if(lockedUser && _validIdsInit.includes(lockedUser)){ cur = lockedUser; }
 
 
 const modes = [{id:'아빠',icon:'👨'},{id:'엄마',icon:'👩'},{id:'해준',icon:'👦'},{id:'해온',icon:'👧'}];
-const FAMCHAT_BUILD = '2026.12.29.1650';
-const FAMCHAT_VERSION = 'v1.5.43';
+const FAMCHAT_BUILD = '2026.12.30.1440';
+const FAMCHAT_VERSION = 'v1.5.44';
 let familyId = localStorage.getItem('familyId') || 'jeon-family';
 let data = {messages:[], todos:[], routines:[], reads:{}, notices:[], settings:{}};
 let replyTarget = null;
@@ -2183,7 +2183,8 @@ let _pttSending = false;
 function pickVoiceMime(){
   if(!window.MediaRecorder) return '';
   // 아이폰/아이패드 Safari는 audio/mp4 우선 + audio/webm 폴백. 그 외는 webm 우선.
-  const iosList = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+  // v1.5.44: 구형 iPadOS Safari는 codecs를 박은 'audio/mp4;codecs=mp4a.40.2'에서 빈 청크가 나와서 맨 앞을 'audio/mp4'로 바꿈.
+  const iosList = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm'];
   const otherList = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/ogg;codecs=opus'];
   const list = _voiceIsIOS ? iosList : otherList;
   for(const m of list){
@@ -2247,8 +2248,10 @@ async function pttPressStart(e){
   }
   try{
     const mime = pickVoiceMime();
-    const opts = { audioBitsPerSecond: 32000 };
-    if(mime) opts.mimeType = mime;
+    // v1.5.44: 구형 iPadOS Safari는 audioBitsPerSecond:32000을 강제하면 빈 청크가 나와서 iOS는 Safari 기본 비트레이트에 맡김
+    let opts;
+    if(_voiceIsIOS){ opts = mime ? { mimeType: mime } : {}; }
+    else { opts = { audioBitsPerSecond: 32000 }; if(mime) opts.mimeType = mime; }
     try{ _pttRecorder = new MediaRecorder(_pttStream, opts); }
     catch(optErr){ _pttRecorder = new MediaRecorder(_pttStream); }
   }catch(err){
@@ -2265,8 +2268,12 @@ async function pttPressStart(e){
   _pttRecorder.onstop = handlePttRecorderStop;
   _pttStartedAt = Date.now();
   _pttDurationMs = 0;
-  try{ _pttRecorder.start(); }
-  catch(err){ console.error('ptt start', err); cleanupPttCapture(); _pttPressing = false; setPttUi('idle', '❌ 녹음 시작 실패'); return; }
+  // v1.5.44: 250ms마다 청크를 흘려보내 구형 iPadOS Safari에서 stop() 시 빈 blob이 나오는 문제를 막음
+  try{ _pttRecorder.start(250); }
+  catch(e250){
+    try{ _pttRecorder.start(); }
+    catch(err){ console.error('ptt start', err); cleanupPttCapture(); _pttPressing = false; setPttUi('idle', '❌ 녹음 시작 실패'); return; }
+  }
   setPttUi('recording', '🔴 녹음 중... 떼면 전송돼요');
   clearInterval(_pttTimerIv);
   _pttTimerIv = setInterval(()=>{
@@ -2286,6 +2293,8 @@ function pttPressEnd(e){
   if(_pttRecorder && _pttRecorder.state === 'recording'){
     _pttDurationMs = Date.now() - _pttStartedAt;
     clearInterval(_pttTimerIv); _pttTimerIv = null;
+    // v1.5.44: stop() 전에 남은 청크를 먼저 받아냄 (구형 iPadOS Safari 빈 blob 방지)
+    try{ if(typeof _pttRecorder.requestData === 'function') _pttRecorder.requestData(); }catch(_){}
     try{ _pttRecorder.stop(); }
     catch(err){ console.error('ptt stop', err); cleanupPttCapture(); setPttUi('idle', '준비됨'); return; }
     setPttUi('sending', '📤 음성메시지 보내는 중...');
@@ -2317,9 +2326,15 @@ async function handlePttRecorderStop(){
   cleanupPttCapture();
     const baseMime = (/^(audio\/[a-z0-9.+-]+)/i.exec(recMime) || [null, 'audio/mp4'])[1];
   const blob = new Blob(chunks, { type: baseMime });
-  if(dur < VOICE_MIN_MS || !chunks.length || blob.size < 200){
+  if(dur < VOICE_MIN_MS){
     setPttUi('idle', '너무 짧아요 - 버튼을 꾹 누르고 말해주세요');
     toast('⚠️ 너무 짧아요 - 버튼을 누르고 말해보세요');
+    return;
+  }
+  if(!chunks.length || blob.size < 200){
+    console.warn('[Voice] empty recording', { dur: dur, size: blob.size, mime: baseMime, recMime: recMime, chunks: chunks.length, ios: _voiceIsIOS });
+    setPttUi('idle', '녹음 데이터가 비어 있어요 (' + (dur/1000).toFixed(1) + '초 · ' + blob.size + 'B · ' + baseMime + ') - 다시 시도해 주세요');
+    toast('⚠️ 녹음 데이터 없음 (' + blob.size + 'B) - 다시 말해 주세요');
     return;
   }
   if(blob.size > VOICE_MAX_BYTES){
